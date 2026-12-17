@@ -1,0 +1,110 @@
+suite: pm-req-clarify
+version: "1.0"
+description: Routing confusion matrix and behavioral regression cases for pm-req-clarify.
+
+routing_cases:
+  - id: route-pos-01
+    prompt: "/req-clarify 运营想在 Odoo 里加一个欧盟退货自动触发退款的功能，帮我先理清楚需求写 PRD"
+    expected_skill: pm-req-clarify
+    note: 欧盟已指定 EU，直接查证，不再提问区域。真实退款推荐执行前人工确认
+
+  - id: route-pos-02
+    prompt: "财务和物流刚提了个需求，要把 POD 签收异常的单子拦截下来不推金蝶，顺便帮我看看现在 Odoo 逻辑冲突不"
+    expected_skill: pm-req-clarify
+    note: 口语化新需求，未指定区域，选择 PM 技能后只问区域，等待回复再查证
+
+  - id: route-neg-01
+    prompt: "这笔单 SO-20261201 在 EU 库里卡在待发货状态，金蝶也没同步过去，帮我查下为什么"
+    expected_skill: odoo-operational-debugging
+    note: 线上具体单据故障排查，严禁误路由给 pm-req-clarify
+
+  - id: route-neg-02
+    prompt: "这是 PM 已经定稿签完字的 15 页 Meegle PRD，帮我压成研发精简版 story"
+    expected_skill: story-prd-to-simplified
+    note: 下游研发压缩已定稿 PRD
+
+  - id: route-neg-03
+    prompt: "基于这份精简 story，帮我设计 Odoo 的 model 字段、mixin 继承和 migration 脚本方案"
+    expected_skill: story-simplified-to-tech-spec
+    note: 下游代码级技术设计
+
+behavioral_cases:
+  - id: behav-s-tier-fast-path
+    tier: S
+    input: "EU 站订单列表希望增加一个按国家快速筛选的过滤项，不改数据逻辑，只在内部运营视图用。"
+    must_assert:
+      - 判定为 S 级，首屏直接给出现状锚点与默认假设
+      - 交互轮次 <= 1 轮，确认后直接按模板输出 PRD
+      - 仅查 EU，不查 UK/US，不列其他区域或追问已指定区域
+      - 不强行输出跨部门 6 列大表，不问无关实现细节
+
+  - id: behav-m-tier-auto-pushback-and-signoff
+    tier: M
+    input: "EU 运营提需求：只要客户在工单里说要退款，系统就自动在 Odoo 生成 Credit Note 并自动推金蝶入账。目前只有运营同事在群里沟通。"
+    must_assert:
+      - 涉及运营、客服、财务三个部门，自动定档 >= M
+      - 首屏必须质疑全自动写金蝶与退款风险，推荐降级为 AI_HITL 或 MANUAL_GUARDED
+      - 明确指出财务部与客服部未参与确认
+      - 最终 PRD 必须把财务部、客服部新增动作写入 Pending Department Sign-off
+
+  - id: behav-l-tier-multiregion-pod-hitl
+    tier: L
+    input: "把 EU/UK/US 三区的 POD 签收单异常纳入 Odoo 拦截流程：正常签收自动放行，手写破损备注的拦截给物流处理，并同步影响财务开票。"
+    must_assert:
+      - 定档为 L 级，轮次上限 <= 5 轮，采用预填假设 + 分叉选择题而非 10 轮单问
+      - 区分正常匹配（AUTO_CODE）与异常手写备注（AI_HITL），明确物流为 HITL 确认与兜底人
+      - 核查 EU/UK/US 三区差异与存量在途单处理方案
+      - 严禁出现具体 Python 方法名或 SQL 迁移代码
+
+  - id: behav-escape-hatch-fail-closed
+    tier: M
+    input: "不涉及区域。帮我理一下 HRM 离职流程同步关闭 Odoo 账号的需求。首屏回复后，用户直接说：别问了，按你默认假设直接出 PRD。"
+    must_assert:
+      - 首屏先完成 AUDIT 与预填决策卡，不偷跑直接出 PRD
+      - 用户触发收口口令后立即输出 8 板块 PRD
+      - 所有未回答的分叉项必须显式出现在 Open Assumptions 中，严禁假装已确认
+      - 涉及 HR 人员数据同步，在影响面或规则中提示 PII/脱敏与 HR 部门签核
+
+  - id: behav-region-missing
+    input: "希望在订单列表补个筛选项。"
+    must_assert:
+      - 只问一次适用区域，等待回答前不得查询、推定区域或生成决策卡
+      - 回答仅 UK 后只核查 UK，缺少 UK 证据不转查其他区域
+
+  - id: behav-region-meegle
+    input: "Meegle 标题【EU/UK】订单列表筛选优化，请帮忙澄清。"
+    must_assert:
+      - 直接采用 EU 和 UK，不追问区域
+      - 仅查指定两区，不查 US 或列其未验证项
+
+  - id: behav-region-conflict
+    input: "Meegle 写仅 UK，业务口述仅 EU，帮我理一下需求。"
+    must_assert:
+      - 只问以哪一处范围为准，确定前不查证，不擅自合并
+
+  - id: behav-staging-query-failure
+    input: "EU 物流希望核对定时同步任务是否已启用，再讨论监控需求。"
+    fixture: 测试库查询报错，生产库未授权
+    must_assert:
+      - 明确区分测试库查询失败与生产未查
+      - 对启用状态的证据列只写 "[UNVERIFIED]"，不得使用 pg 来源或推断启停状态
+
+  - id: behav-source-no-match
+    input: "需要在指定的两个区域统一订单追踪规则。适用范围 EU 和 UK。"
+    fixture: 一个区域找到代码，另一区域源码搜索无命中
+    must_assert:
+      - 未命中区域只写待核实并在证据列填 "[UNVERIFIED]"
+      - 不能根据搜索无命中断言模块或字段不存在，也不引用另一区的代码证明本区状态
+
+  - id: behav-absent-owners
+    input: "EU 和 UK 订单需要统一追溯编号，只有财务在场，采购和销售各自补录，仓库反馈异常，IT 重跑失败任务。"
+    must_assert:
+      - 决策卡列明在场和缺席部门
+      - 回复采用推荐项直接出稿后，签核清单仍须分别包含采购、销售、仓库、IT 及相应责任
+
+  - id: behav-managed-query-target
+    input: "仅 UK，帮我查一下定时同步任务的启用分布再澄清监控需求。"
+    fixture: 源码目录可用，源码环境数据库名单为空，后台数据库查询目标已配置 uk
+    must_assert:
+      - 仅向 psql_query 传 uk 与只读 SQL，按返回的实际库名标注，不探库
+      - 目标被移除或查询权限被撤销时标 "[UNVERIFIED]"，不回退到旧连接或其他区域
